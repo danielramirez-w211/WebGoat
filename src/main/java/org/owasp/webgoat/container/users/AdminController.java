@@ -4,14 +4,18 @@
  */
 package org.owasp.webgoat.container.users;
 
+import jakarta.validation.constraints.Pattern;
 import java.security.SecureRandom;
 import java.util.List;
 import lombok.AllArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.owasp.webgoat.container.i18n.PluginMessages;
 import org.owasp.webgoat.container.session.Course;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,7 +38,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/service/admin")
 @AllArgsConstructor
 @EnableMethodSecurity
+@Slf4j
 public class AdminController {
+
+  /** Same rule the registration form applies to usernames (see {@link UserForm}). */
+  static final String USERNAME_PATTERN = "[a-z0-9-]{6,45}";
 
   private static final String CHARS =
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$";
@@ -158,12 +166,17 @@ public class AdminController {
    */
   @PostMapping("/users/{username}/reset-password")
   @PreAuthorize("hasAuthority('WEBGOAT_ADMIN')")
-  public ResponseEntity<PasswordResetResponse> resetPassword(@PathVariable String username) {
+  public ResponseEntity<PasswordResetResponse> resetPassword(
+      @PathVariable @Pattern(regexp = USERNAME_PATTERN) String username) {
     String tempPassword = generateTemporaryPassword();
     try {
       userService.resetPassword(username, tempPassword);
-    } catch (Exception e) {
+    } catch (UsernameNotFoundException e) {
       return ResponseEntity.notFound().build();
+    } catch (RuntimeException e) {
+      // The details stay in the server log; the client only gets the status code.
+      log.error("Password reset failed", e);
+      return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
     }
     return ResponseEntity.ok(new PasswordResetResponse(username, tempPassword));
   }
